@@ -13,8 +13,14 @@ struct FoundItApp: App {
     // VARIABLE body: SwiftUI description of the screen or app scene; SwiftUI renders this property.
     var body: some Scene {
         WindowGroup {
-            MainTabView()
-                .environmentObject(store)
+            Group {
+                if store.currentUsername == nil {
+                    AuthenticationView()
+                } else {
+                    MainTabView()
+                }
+            }
+            .environmentObject(store)
         }
     }
 }

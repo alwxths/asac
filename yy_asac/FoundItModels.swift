@@ -22,11 +22,37 @@ enum ItemStatus: String, CaseIterable, Codable, Identifiable {
     case open = "Open"
     case claimPending = "Claim Pending"
     case claimApproved = "Claim Approved"
+    case moderatorVerified = "Identity Verified"
     case returned = "Returned"
     case archived = "Archived"
 
     // VARIABLE id: Unique identifier for this item/option; UUID prevents two records from accidentally sharing the same identity.
     var id: String { rawValue }
+}
+
+enum AppRole: String, CaseIterable, Identifiable, Codable {
+    case regularUser = "Regular user"
+    case moderator = "Moderator"
+
+    var id: String { rawValue }
+}
+
+enum ClaimSubmissionStatus: String, Codable {
+    case pending = "Pending review"
+    case approved = "Approved"
+    case rejected = "Rejected"
+}
+
+struct ClaimSubmission: Identifiable, Codable {
+    var id: UUID = UUID()
+    var claimantName: String
+    var answer: String
+    var submittedAt: Date = Date()
+    var status: ClaimSubmissionStatus = .pending
+    var ownerPhotoData: Data? = nil
+    var appealMessage: String? = nil
+    var appealSubmittedAt: Date? = nil
+    var appealReviewedAt: Date? = nil
 }
 
 // One record in the local lost-and-found register.
@@ -68,6 +94,11 @@ struct FoundItem: Identifiable, Codable {
     // The token is generated for an approved handover and checked when scanned.
     // VARIABLE handoverToken: Temporary one-time token required to confirm an approved handover QR scan.
     var handoverToken: String? = nil
+    // Optional properties preserve decoding of records saved by earlier app versions.
+    var verificationQuestion: String? = nil
+    var claimSubmissions: [ClaimSubmission]? = nil
+    var referencePhotoData: Data? = nil
+    var reportedByUsername: String? = nil
 
     // Feature 9: flag found items that have been open for at least 30 days.
     // Pending or approved claims are not treated as unclaimed items.
@@ -98,9 +129,20 @@ struct HandoverPayload: Codable {
     let version: Int
 }
 
+enum AuthenticationResult {
+    case success
+    case invalidCredentials
+    case usernameAlreadyExists
+    case invalidInput
+    case storageFailure
+    case moderatorApprovalRequired
+}
+
 enum ClaimSubmissionResult {
-    case submitted(answerMatches: Bool)
+    case submitted
     case itemUnavailable
+    case missingVerificationQuestion
     case missingPrivateAnswer
+    case missingClaimantName
     case emptyAnswer
 }

@@ -4,6 +4,7 @@ import AVFoundation
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import UIKit
+import PhotosUI
 
 // 6. REPORTING SCREENS
 // ============================================================
@@ -51,6 +52,9 @@ struct ReportFormView: View {
     @State private var details = ""
     // VARIABLE privateAnswer: Private detail entered for later ownership verification; never shown publicly.
     @State private var privateAnswer = ""
+    @State private var verificationQuestion = ""
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var photoData: Data?
 
     // VARIABLE categories: Allowed category choices shown in the form/filter picker.
     private let categories = [
@@ -91,26 +95,47 @@ struct ReportFormView: View {
                 )
 
                 DatePicker(
-                    kind == .lost ? "Date last seen" : "Date found",
+                    kind == .lost ? "Date and time last seen" : "Date and time found",
                     selection: $date,
-                    displayedComponents: .date
+                    displayedComponents: [.date, .hourAndMinute]
                 )
 
                 TextField("Description", text: $details, axis: .vertical)
                     .lineLimit(3...6)
+
+                if kind == .lost {
+                    PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                        Label(photoData == nil ? "Add a photo of your lost item" : "Change lost-item photo", systemImage: "photo")
+                    }
+                    Text("Optional private ownership evidence. Only moderators see this photo.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let photoData, let image = UIImage(data: photoData) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 180)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                }
             }
 
             if kind == .found {
                 Section {
-                    SecureField("Private verification detail", text: $privateAnswer)
+                    TextField("Question for the owner", text: $verificationQuestion, axis: .vertical)
+                        .lineLimit(2...4)
+                    TextField("Answer only the owner should know", text: $privateAnswer)
+                        .textContentType(.none)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
 
-                    Text("Example: a distinctive keychain or mark. Do not enter passwords, full ID numbers or other highly sensitive information.")
+                    Text("Ask about one specific feature, such as a mark, contents, or keychain. Keep the answer private. A moderator will compare it with each claimant's response.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } header: {
                     Text("Private ownership check")
                 } footer: {
-                    Text("This detail is hidden from the public noticeboard and is used when reviewing an ownership claim.")
+                    Text("The question is shown to claimants. The answer stays private and is visible to moderators reviewing claims.")
                 }
             }
 
@@ -125,7 +150,9 @@ struct ReportFormView: View {
                         location: location.trimmingCharacters(in: .whitespacesAndNewlines),
                         date: date,
                         details: details,
-                        privateAnswer: privateAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
+                        privateAnswer: privateAnswer.trimmingCharacters(in: .whitespacesAndNewlines),
+                        verificationQuestion: verificationQuestion.trimmingCharacters(in: .whitespacesAndNewlines),
+                        referencePhotoData: kind == .lost ? photoData : nil
                     )
 
                     store.add(item)
@@ -134,11 +161,20 @@ struct ReportFormView: View {
                 .disabled(
                     name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                     location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                    (kind == .found && privateAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    (kind == .found && (
+                        privateAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                        verificationQuestion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ))
                 )
             }
         }
         .navigationTitle(kind == .lost ? "Report Lost Item" : "Report Found Item")
+        .onChange(of: selectedPhoto) { _, selected in
+            Task {
+                guard let data = try? await selected?.loadTransferable(type: Data.self) else { return }
+                photoData = PhotoEvidence.optimizedJPEG(from: data)
+            }
+        }
     }
 }
 

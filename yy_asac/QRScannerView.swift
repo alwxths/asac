@@ -209,3 +209,77 @@ final class QRScannerController: UIViewController,
         view.addSubview(label)
     }
 }
+
+struct HandoverView: View {
+    @EnvironmentObject private var store: FoundItStore
+    @State private var showingScanner = false
+    @State private var scanMessage = ""
+    @State private var manualToken = ""
+    @State private var showingScanAlert = false
+
+    var body: some View {
+        List {
+            Section("Complete handover") {
+                Text("The verified owner opens their home page and shows the one-time QR pass. Check their school ID and hand over the physical item before scanning.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                Button {
+                    showingScanner = true
+                } label: {
+                    Label("Scan owner's handover pass", systemImage: "viewfinder")
+                }
+
+                TextField("Manual one-time code", text: $manualToken)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                Button("Confirm using code") {
+                    let success = store.confirmHandover(token: manualToken.trimmingCharacters(in: .whitespacesAndNewlines))
+                    showHandoverResult(success)
+                    if success { manualToken = "" }
+                }
+                .disabled(manualToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            Section("Offline handover") {
+                Text("QR scanning and manual code entry use the records stored on this device. A second device needs the same claim record to validate a pass.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Handover")
+        .sheet(isPresented: $showingScanner) {
+            QRScannerView { scannedValue in
+                handleScannedCode(scannedValue)
+                showingScanner = false
+            }
+        }
+        .alert("Handover", isPresented: $showingScanAlert) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(scanMessage)
+        }
+    }
+
+    private func showHandoverResult(_ success: Bool) {
+        scanMessage = success
+            ? "The handover is complete. The item has been moved to returned records."
+            : "The code is invalid, expired, already used, or this device does not have the verified claim record."
+        showingScanAlert = true
+    }
+
+    private func handleScannedCode(_ value: String) {
+        guard let data = value.data(using: .utf8),
+              let payload = try? JSONDecoder().decode(HandoverPayload.self, from: data),
+              payload.type == "foundit-handover",
+              payload.version == 1,
+              UUID(uuidString: payload.itemID) != nil else {
+            scanMessage = "This QR code is not a valid Found It! handover code."
+            showingScanAlert = true
+            return
+        }
+
+        showHandoverResult(store.confirmHandover(token: payload.token))
+    }
+}

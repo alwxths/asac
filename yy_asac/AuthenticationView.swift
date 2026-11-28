@@ -3,6 +3,8 @@ import SwiftUI
 struct AuthenticationView: View {
     @EnvironmentObject private var store: FoundItStore
     @State private var isCreatingAccount = false
+    @State private var selectedRole: AppRole = .regularUser
+    @State private var moderatorApprovalCode = ""
     @State private var username = ""
     @State private var password = ""
     @State private var passwordConfirmation = ""
@@ -18,6 +20,15 @@ struct AuthenticationView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Account type") {
+                    Picker("Role", selection: $selectedRole) {
+                        ForEach(AppRole.allCases) { role in
+                            Text(role.rawValue).tag(role)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
                 Section {
                     TextField("Username", text: $username)
                         .textInputAutocapitalization(.never)
@@ -30,12 +41,18 @@ struct AuthenticationView: View {
                     if isCreatingAccount {
                         SecureField("Confirm password", text: $passwordConfirmation)
                             .textContentType(.newPassword)
+                        if selectedRole == .moderator {
+                            SecureField("School staff approval code", text: $moderatorApprovalCode)
+                                .textContentType(.oneTimeCode)
+                        }
                     }
                 } header: {
                     Text(isCreatingAccount ? "Create account" : "Sign in")
                 } footer: {
                     if isCreatingAccount {
-                        Text("Use at least 10 characters. Usernames can contain letters, numbers, and underscores.")
+                        Text(selectedRole == .moderator
+                             ? "Moderator signup is restricted to approved school staff. This demo checks a local approval code."
+                             : "Use at least 10 characters. Usernames can contain letters, numbers, and underscores.")
                     }
                 }
 
@@ -79,6 +96,12 @@ struct AuthenticationView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+
+                Section("Moderator access") {
+                    Text("Demo moderator login: moderator / moderator. Staff sign-up requires approval code SCHOOL-STAFF-2026. This local demo code is not secure authorization; a real school deployment needs staff verification from a school-managed service.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .navigationTitle("Found It!")
         }
@@ -98,9 +121,14 @@ struct AuthenticationView: View {
                 refreshHumanCheck()
                 return
             }
-            result = store.signUp(username: username, password: password)
+            result = store.signUp(
+                username: username,
+                password: password,
+                role: selectedRole,
+                moderatorApprovalCode: moderatorApprovalCode
+            )
         } else {
-            result = store.signIn(username: username, password: password)
+            result = store.signIn(username: username, password: password, expectedRole: selectedRole)
         }
 
         switch result {
@@ -114,6 +142,8 @@ struct AuthenticationView: View {
             message = "Choose a username with at least 3 letters or numbers and a password with at least 10 characters."
         case .storageFailure:
             message = "The account could not be saved securely on this device."
+        case .moderatorApprovalRequired:
+            message = "The school staff approval code is invalid. Moderator access was not granted."
         }
 
         password = ""
